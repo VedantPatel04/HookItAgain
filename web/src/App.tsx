@@ -73,6 +73,7 @@ type DeliveryDetail = {
   event_id: string;
   destination_id: string;
   status: string;
+  replayed_from_delivery_id: string | null;
   attempts: Attempt[];
 };
 
@@ -106,14 +107,17 @@ async function apiGet<T>(path: string, token: string): Promise<T> {
   return data;
 }
 
-async function apiPost<T>(path: string, token: string, body: unknown): Promise<T> {
+async function apiPost<T>(path: string, token: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
   const res = await fetch(`${apiUrl}${path}`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = (await res.json()) as T & ApiError;
   if (!res.ok) {
@@ -149,6 +153,7 @@ export default function App() {
   const [onceSecret, setOnceSecret] = useState<string | null>(null);
   const [onceIngestUrl, setOnceIngestUrl] = useState<string | null>(null);
   const [onceSigningSecret, setOnceSigningSecret] = useState<string | null>(null);
+  const [eventTick, setEventTick] = useState(0);
 
   useEffect(() => {
     const onHash = () => setRoute(parseHash());
@@ -207,7 +212,7 @@ export default function App() {
         setDeliveries(loaded);
       })
       .catch((err: Error) => setError(err.message || "Could not load event."));
-  }, [token, route]);
+  }, [token, route, eventTick]);
 
   function onCreateProject(event: FormEvent) {
     event.preventDefault();
@@ -264,6 +269,16 @@ export default function App() {
         setOnceSecret(source.secret ?? null);
         setOnceIngestUrl(source.ingest_url);
         setOnceSigningSecret(null);
+      })
+      .catch((err: Error) => setError(err.message));
+  }
+
+  function onReplay(deliveryId: string) {
+    if (!token) return;
+    apiPost(`/api/deliveries/${deliveryId}/replay`, token)
+      .then(() => {
+        setError(null);
+        setEventTick((tick) => tick + 1);
       })
       .catch((err: Error) => setError(err.message));
   }
@@ -432,7 +447,13 @@ export default function App() {
             <section key={delivery.id}>
               <p>
                 {delivery.id} {delivery.status}
+                {delivery.replayed_from_delivery_id
+                  ? ` replay of ${delivery.replayed_from_delivery_id}`
+                  : ""}
               </p>
+              <button type="button" onClick={() => onReplay(delivery.id)}>
+                Replay
+              </button>
               <ul>
                 {delivery.attempts.map((attempt) => (
                   <li key={attempt.id}>

@@ -13,6 +13,7 @@ def test_settings_fail_fast_without_env(monkeypatch: pytest.MonkeyPatch) -> None
         "WEB_ORIGIN",
         "SECRET_ENCRYPTION_KEY",
         "INGEST_BASE_URL",
+        "DELIVERY_QUEUE_URL",
     ):
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(ValidationError):

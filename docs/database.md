@@ -143,7 +143,7 @@ Claim: `UPDATE suite_runs SET status = 'running', started_at = now() WHERE id = 
 | `created_at` | TIMESTAMPTZ NOT NULL | |
 | `updated_at` | TIMESTAMPTZ NOT NULL | |
 
-Initial ingest creates one Delivery to `sources.destination_id`. Replay and suite expansion may target the same or another destination in the project. Look up the outbox row by `outbox_jobs.delivery_id`; do not put a reverse FK on Delivery (that would cycle).
+Initial ingest creates one Delivery to `sources.destination_id`. Replay uses that Delivery's destination. Suite expansion may target the same or another destination in the project. Look up the outbox row by `outbox_jobs.delivery_id`. Do not put a reverse FK on Delivery (that would cycle).
 
 ### `outbox_jobs`
 

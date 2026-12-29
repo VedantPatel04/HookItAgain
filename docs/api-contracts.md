@@ -224,8 +224,10 @@ Same fields plus `body` (raw string or null if purged), `content_type`, and `del
 ```
 
 `POST /api/deliveries/{delivery_id}/replay`  
+No request body. The new Delivery uses the same `destination_id` as the original.  
 `201` `{id, event_id, destination_id, status: "queued", replayed_from_delivery_id}`  
-Creates a new Delivery + OutboxJob. Does not modify prior attempts.
+Creates a new Delivery + OutboxJob. Does not modify prior attempts. After commit the control API publishes the OutboxJob id to SQS. Send failure still returns `201` and leaves the job `pending` for the reconciler.  
+`422 validation_error` when the Event is `payload_purged`.
 
 ### Suites
 

@@ -1,7 +1,9 @@
 import secrets
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
+import boto3
 from fastapi import APIRouter, Depends, Query
 
 from pydantic import BaseModel
@@ -19,6 +21,7 @@ from hookitagain.db.models import (
     DeliveryAttempt,
     Destination,
     Event,
+    OutboxJob,
     Project,
     Source,
     SourceSecret,
@@ -136,6 +139,17 @@ def _ingest_url(source_id: uuid.UUID) -> str:
 # token_urlsafe(32). this is not the Fernet key (SECRET_ENCRYPTION_KEY wraps ciphertext at rest).
 def _new_shared_secret() -> str:
     return secrets.token_urlsafe(32)
+
+
+def _send_outbox_message(queue_url: str, outbox_job_id: uuid.UUID) -> None:  # OutboxJob id, region from the queue URL
+    hostname = urlparse(queue_url).hostname or ""
+    parts = hostname.split(".")
+    region = parts[1] if len(parts) >= 2 and parts[0] == "sqs" else None
+    client = boto3.client("sqs", region_name=region) if region else boto3.client("sqs")
+    client.send_message(
+        QueueUrl=queue_url,
+        MessageBody=str(outbox_job_id),
+    )
 
 
 # Public destination fields. no signing_secret (plaintext only on create/rotate).
@@ -658,4 +672,86 @@ def get_delivery(
         "release_after": _rfc3339_utc(delivery.release_after),
         "attempts": attempt_items,
     }
+
+
+# POST /api/deliveries/{delivery_id}/replay
+# 1. Path param delivery_id (UUID). FastAPI 422s if it is not a UUID.
+# 2. Join deliveries to projects. tenant-scope on Project.user_id.
+# 3. No row: 404 not_found.
+# 4. Event payload_purged: 422 validation_error (body is gone).
+# 5. Same destination as this Delivery. no request body.
+# 6. New Delivery queued + OutboxJob pending, same commit. prior Delivery and attempts untouched.
+# 7. Then SQS, message is the OutboxJob id. still 201 if send fails.
+@api_router.post("/deliveries/{delivery_id}/replay", status_code=201)
+def replay_delivery(
+    delivery_id: uuid.UUID,
+    user_id: uuid.UUID = Depends(require_user_id),
+    session: Session = Depends(get_session),
+) -> dict:
+    original = _delivery_for_user(session, delivery_id, user_id)
+    if original is None:
+        return error_response(404, "not_found", "Delivery not found.")
+
+    event = session.get(Event, original.event_id)
+    if event is None:
+        return error_response(404, "not_found", "Delivery not found.")
+    if event.status == "payload_purged":
+        return error_response(
+            422,
+            "validation_error",
+            "Event payload has been purged.",
+        )
+
+    now = datetime.now(timezone.utc)
+    replay = Delivery(
+        project_id=original.project_id,
+        event_id=original.event_id,
+        destination_id=original.destination_id,
+        status="queued",
+        replayed_from_delivery_id=original.id,
+        release_after=now,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(replay)
+    session.flush()
+
+    outbox = OutboxJob(
+        project_id=original.project_id,
+        delivery_id=replay.id,
+        status="pending",
+        release_after=replay.release_after,
+        created_at=now,
+    )
+    session.add(outbox)
+    session.commit()
+
+    try:
+        _send_outbox_message(str(get_settings().delivery_queue_url), outbox.id)
+    except Exception as exc:
+        failed = session.get(OutboxJob, outbox.id)
+        if failed is not None:
+            failed.last_error = str(exc)
+            session.commit()
+        return {
+            "id": str(replay.id),
+            "event_id": str(replay.event_id),
+            "destination_id": str(replay.destination_id),
+            "status": "queued",
+            "replayed_from_delivery_id": str(original.id),
+        }
+
+    enqueued = session.get(OutboxJob, outbox.id)
+    if enqueued is not None:
+        enqueued.status = "enqueued"
+        enqueued.enqueued_at = datetime.now(timezone.utc)
+        session.commit()
+    return {
+        "id": str(replay.id),
+        "event_id": str(replay.event_id),
+        "destination_id": str(replay.destination_id),
+        "status": "queued",
+        "replayed_from_delivery_id": str(original.id),
+    }
+
  

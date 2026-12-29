@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     web_origin: AnyHttpUrl
     secret_encryption_key: SecretStr #SecretStr type
     ingest_base_url: AnyHttpUrl
+    delivery_queue_url: AnyHttpUrl  # same SQS queue as ingest. replay SendMessage after commit
 
     @field_validator("secret_encryption_key")
     @classmethod
