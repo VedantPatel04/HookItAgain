@@ -18,7 +18,9 @@ SQS Standard can redeliver. Combined with a visibility timeout and a redrive pol
   - 2xx: mark Delivery `succeeded`, delete the message.
   - otherwise: mark Delivery `queued` (or `dead_lettered` on the fifth failed receive), then fail the invocation so the message is not deleted.
 - Any non-2xx, timeout, connect error, SSRF/redirect block, or CLI disconnect is retryable until the DLQ. We do not special-case 4xx for auto-retry (this is a failure lab with a uniform five-attempt policy).
-- If Delivery is already `succeeded` on a later receive, skip HTTP and delete the message.
+- If Delivery is already `succeeded` or `dead_lettered` on a later receive, skip HTTP and delete the message.
+- Duplicate SQS messages may share an `attempt_number`. If that attempt row already exists, skip HTTP and delete the duplicate.
+- Unique `(delivery_id, attempt_number)`: the loser of an insert rolls back, does not change Delivery status, and deletes the duplicate once the winner’s row is visible.
 - Manual replay is a new Delivery with its own five receives. Prior attempts are never updated.
 
 Worker timeout must be **shorter** than visibility timeout so a live worker cannot overlap a redelivery of the same message. Values are in [timeouts-quotas.md](../timeouts-quotas.md).

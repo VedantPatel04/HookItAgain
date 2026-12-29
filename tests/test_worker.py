@@ -294,3 +294,76 @@ def test_fifth_failed_receive_is_dead_lettered(
     assert attempts[0].error_category == "destination_5xx"
     assert attempts[0].http_status == 500
     assert attempts[0].attempt_number == 5
+
+
+# duplicate SQS copy after dead_lettered
+# mock POST 200, deliver attempt_number 1
+# no POST, status still dead_lettered, do not raise
+def test_dead_lettered_does_not_post(
+    migrated_local_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_post(*args, **kwargs):
+        raise AssertionError("POST must not run for a dead_lettered Delivery")
+
+    monkeypatch.setattr(worker_handler, "_post_to_destination", fake_post)
+    ids = _seed_queued_delivery(status="dead_lettered")
+    with Session(get_engine()) as session:
+        deliver(ids["outbox_id"], 1, session, _lambda_settings())
+
+    with Session(get_engine()) as session:
+        attempts = session.scalars(
+            select(DeliveryAttempt).where(
+                DeliveryAttempt.delivery_id == ids["delivery_id"]
+            )
+        ).all()
+        delivery = session.get(Delivery, ids["delivery_id"])
+
+    assert delivery is not None
+    assert delivery.status == "dead_lettered"
+    assert attempts == []
+
+
+# duplicate SQS copy with the same ApproximateReceiveCount
+# attempt 1 already recorded as destination_5xx, mock POST 200, deliver attempt_number 1
+# no POST, still one attempt, status still queued, do not raise
+def test_recorded_attempt_number_does_not_post(
+    migrated_local_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake_post(*args, **kwargs):
+        raise AssertionError("POST must not run when that attempt_number is already recorded")
+
+    monkeypatch.setattr(worker_handler, "_post_to_destination", fake_post)
+    ids = _seed_queued_delivery()
+    now = datetime.now(timezone.utc)
+    with Session(get_engine()) as session:
+        original = session.get(Delivery, ids["delivery_id"])
+        assert original is not None
+        session.add(
+            DeliveryAttempt(
+                project_id=original.project_id,
+                delivery_id=ids["delivery_id"],
+                attempt_number=1,
+                http_status=500,
+                duration_ms=10,
+                error_category="destination_5xx",
+                correlation_id=ids["correlation_id"],
+                completed_at=now,
+            )
+        )
+        session.commit()
+
+    with Session(get_engine()) as session:
+        deliver(ids["outbox_id"], 1, session, _lambda_settings())
+
+    with Session(get_engine()) as session:
+        attempts = session.scalars(
+            select(DeliveryAttempt).where(
+                DeliveryAttempt.delivery_id == ids["delivery_id"]
+            )
+        ).all()
+        delivery = session.get(Delivery, ids["delivery_id"])
+
+    assert delivery is not None
+    assert delivery.status == "queued"
+    assert len(attempts) == 1
+    assert attempts[0].error_category == "destination_5xx"

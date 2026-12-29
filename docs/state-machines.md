@@ -74,7 +74,8 @@ Rules:
 - Created in the same transaction as its OutboxJob, in `queued`.
 - `replayed_from_delivery_id` is set only on replay Deliveries.
 - `suite_run_id` is set only on suite-expanded Deliveries.
-- If a worker receives a message whose Delivery is already `succeeded`, it must not POST again; it deletes the SQS message ([ADR 0003](adr/0003-retry-ownership.md)).
+- If a worker receives a message whose Delivery is already `succeeded` or `dead_lettered`, it must not POST again. It deletes the SQS message ([ADR 0003](adr/0003-retry-ownership.md)).
+- If that `attempt_number` is already recorded, skip HTTP and delete the duplicate message.
 - `in_flight` → `queued` on a failed attempt with `receive_count < 5` reflects that SQS will make the same message visible again after the visibility timeout. The worker does not call `SendMessage` to retry.
 
 ## DeliveryAttempt

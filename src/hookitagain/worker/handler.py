@@ -5,6 +5,8 @@ import uuid
 from datetime import datetime, timezone
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from hookitagain.api.ssrf import https_destination_url_rejected
@@ -60,6 +62,37 @@ def _error_category_for_status(http_status: int) -> str:
     if 500 <= http_status < 600:
         return "destination_5xx"
     return "worker_unhandled"
+
+
+def _commit_attempt(
+    session: Session,
+    delivery: Delivery,
+    attempt: DeliveryAttempt,
+    next_status: str,
+) -> bool:  # unique (delivery_id, attempt_number). loser rolls back and leaves status alone
+    try:
+        session.add(attempt)
+        delivery.status = next_status
+        delivery.updated_at = attempt.completed_at
+        session.commit()
+        return True
+    except IntegrityError:
+        session.rollback()
+        return False
+
+
+def _duplicate_attempt_is_recorded(
+    session: Session, delivery_id: uuid.UUID, attempt_number: int
+) -> bool:
+    return (
+        session.scalars(
+            select(DeliveryAttempt).where(
+                DeliveryAttempt.delivery_id == delivery_id,
+                DeliveryAttempt.attempt_number == attempt_number,
+            )
+        ).one_or_none()
+        is not None
+    )
 
 
 def _post_to_destination(
@@ -146,7 +179,21 @@ def deliver(
     if destination is None:
         raise DeliveryRetry("destination not found")
 
-    if delivery.status == "succeeded":
+    # succeeded and dead_lettered are terminal. a duplicate SQS message must not POST again
+    if delivery.status in ("succeeded", "dead_lettered"):
+        return
+
+    recorded = session.scalars(
+        select(DeliveryAttempt).where(
+            DeliveryAttempt.delivery_id == delivery.id,
+            DeliveryAttempt.attempt_number == attempt_number,
+        )
+    ).one_or_none()
+    if recorded is not None:
+        # same ApproximateReceiveCount as an already-written try, this copy is extra
+        return
+
+    if delivery.status not in ("queued", "in_flight"):
         return
 
     delivery.status = "in_flight"
@@ -158,21 +205,25 @@ def deliver(
     )
     if blocked:
         now = datetime.now(timezone.utc)
-        session.add(
-            DeliveryAttempt(
-                project_id=delivery.project_id,
-                delivery_id=delivery.id,
-                attempt_number=attempt_number,
-                http_status=None,
-                duration_ms=0,
-                error_category="ssrf_blocked",
-                correlation_id=event.correlation_id,
-                completed_at=now,
-            )
+        attempt = DeliveryAttempt(
+            project_id=delivery.project_id,
+            delivery_id=delivery.id,
+            attempt_number=attempt_number,
+            http_status=None,
+            duration_ms=0,
+            error_category="ssrf_blocked",
+            correlation_id=event.correlation_id,
+            completed_at=now,
         )
-        delivery.status = _status_after_failed_attempt(attempt_number)
-        delivery.updated_at = now
-        session.commit()
+        if not _commit_attempt(
+            session,
+            delivery,
+            attempt,
+            _status_after_failed_attempt(attempt_number),
+        ):
+            if _duplicate_attempt_is_recorded(session, delivery.id, attempt_number):
+                return
+            raise DeliveryRetry("attempt insert raced")
         emit_ms("delivery_http_ms", 0)
         raise DeliveryRetry("destination URL is blocked")
 
@@ -220,24 +271,24 @@ def deliver(
         error_category = "worker_unhandled"
 
     now = datetime.now(timezone.utc)
-    session.add(
-        DeliveryAttempt(
-            project_id=delivery.project_id,
-            delivery_id=delivery.id,
-            attempt_number=attempt_number,
-            http_status=http_status,
-            duration_ms=duration_ms,
-            error_category=error_category,
-            response_excerpt=excerpt,
-            correlation_id=event.correlation_id,
-            completed_at=now,
-        )
+    attempt = DeliveryAttempt(
+        project_id=delivery.project_id,
+        delivery_id=delivery.id,
+        attempt_number=attempt_number,
+        http_status=http_status,
+        duration_ms=duration_ms,
+        error_category=error_category,
+        response_excerpt=excerpt,
+        correlation_id=event.correlation_id,
+        completed_at=now,
     )
+    next_status = "succeeded" if error_category is None else _status_after_failed_attempt(attempt_number)
+    if not _commit_attempt(session, delivery, attempt, next_status):
+        if _duplicate_attempt_is_recorded(session, delivery.id, attempt_number):
+            return
+        raise DeliveryRetry("attempt insert raced")
+    emit_ms("delivery_http_ms", duration_ms)
     if error_category is None:
-        delivery.status = "succeeded"
-        delivery.updated_at = now
-        session.commit()
-        emit_ms("delivery_http_ms", duration_ms)
         accepted_at = event.accepted_at
         if accepted_at.tzinfo is None:
             accepted_at = accepted_at.replace(tzinfo=timezone.utc)
@@ -246,9 +297,4 @@ def deliver(
             max(0, int((now - accepted_at).total_seconds() * 1000)),
         )
         return
-
-    delivery.status = _status_after_failed_attempt(attempt_number)
-    delivery.updated_at = now
-    session.commit()
-    emit_ms("delivery_http_ms", duration_ms)
     raise DeliveryRetry(error_category)
