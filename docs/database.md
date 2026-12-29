@@ -10,7 +10,9 @@ Alembic create order: `profiles` → `projects` → `destinations` → `sources`
 
 ## Tenant rule
 
-Every foreign key that points at a project-owned row must not be able to reference a row in another project. Practical pattern: child tables copy `project_id`, and composite foreign keys such as `(project_id, source_id)` reference `(project_id, id)` on the parent. Every project-owned table therefore has `UNIQUE (project_id, id)` in addition to the primary key, so those composites are legal. Application queries still filter `project_id` from the JWT/user mapping; the composites are the last line of defense.
+Every foreign key that points at a project-owned row must not be able to reference a row in another project. Practical pattern: child tables copy `project_id`, and composite foreign keys such as `(project_id, source_id)` reference `(project_id, id)` on the parent. Every project-owned table therefore has `UNIQUE (project_id, id)` in addition to the primary key, so those composites are legal. Application queries still filter `project_id` from the JWT/user mapping. The composites are the last line of defense.
+
+Row-level security is enabled on every contract table, with no policies. The app connects as the table owner, so it still sees every row. `anon` and `authenticated` see none even if a GRANT is added later. Do not `FORCE ROW LEVEL SECURITY`. That would hide rows from the app.
 
 Users map to projects through an ownership table so ingest (which has no JWT) can still attribute quota to a user.
 

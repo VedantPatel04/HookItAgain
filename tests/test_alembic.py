@@ -26,4 +26,12 @@ def test_alembic_upgrade_head_creates_contract_tables() -> None:
     assert {"alembic_version", "projects", "events", "outbox_jobs"} <= tables
     with engine.connect() as conn:
         revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "0001_initial_schema"
+        rls = conn.execute(
+            text(
+                "SELECT relname FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = 'public' AND c.relname = 'events' AND c.relrowsecurity"
+            )
+        ).scalar_one_or_none()
+    assert revision == "0002_enable_row_level_security"
+    assert rls == "events"
