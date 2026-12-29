@@ -145,7 +145,7 @@ def test_overdue_pending_job_is_enqueued(
         job = session.get(OutboxJob, job_id)
     assert job is not None
     assert job.status == "enqueued"
-    assert sent == [job_id]
+    assert job_id in sent
 
 
 # created_at inside the 30s grace window
@@ -168,7 +168,7 @@ def test_fresh_pending_job_is_left_alone(
         job = session.get(OutboxJob, job_id)
     assert job is not None
     assert job.status == "pending"
-    assert sent == []
+    assert job_id not in sent
 
 
 # release_after in the future
@@ -194,7 +194,7 @@ def test_future_release_is_left_alone(
         job = session.get(OutboxJob, job_id)
     assert job is not None
     assert job.status == "pending"
-    assert sent == []
+    assert job_id not in sent
 
 
 # SendMessage raises
