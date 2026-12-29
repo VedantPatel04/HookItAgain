@@ -63,7 +63,7 @@ A retry with the same `(source_id, provider_delivery_id)` returns the **same** b
 
 | Status | `error.code` | When |
 | ------ | ------------ | ---- |
-| `400` | `missing_delivery_id` | Missing/empty `X-Webhook-Id` or `X-GitHub-Delivery`. |
+| `400` | `missing_delivery_id` | Missing, empty, or longer than 128 characters `X-Webhook-Id` or `X-GitHub-Delivery`. |
 | `400` | `source_not_found` | Unknown or disabled `source_id`. |
 | `401` | `signature_invalid` | Missing signature header or HMAC mismatch. |
 | `413` | `payload_too_large` | Body longer than 64 KiB. |

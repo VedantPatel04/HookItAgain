@@ -99,6 +99,8 @@ def handle(event, context):
     if provider_delivery_id is None or not str(provider_delivery_id).strip():
         return _lambda_error(400, "missing_delivery_id", "Missing or empty X-Webhook-Id.")
     provider_delivery_id = str(provider_delivery_id).strip()
+    if len(provider_delivery_id) > 128:
+        return _lambda_error(400, "missing_delivery_id", "X-Webhook-Id longer than 128 characters.")
 
     signature_header = headers.get("x-webhook-signature-256")
     if not signature_header:

@@ -260,3 +260,10 @@ def test_missing_jwt_is_401() -> None:
     response = TestClient(app).get("/api/projects")
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_create_project_without_profile_is_404(client: TestClient) -> None:
+    headers = _auth_header(uuid.uuid4())
+    response = client.post("/api/projects", json={"name": "lab"}, headers=headers)
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"

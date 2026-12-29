@@ -8,7 +8,7 @@ Used on the ingest Lambda response and in logs only.
 
 | Value | HTTP | Meaning |
 | ----- | ---- | ------- |
-| `missing_delivery_id` | 400 | Generic source omitted `X-Webhook-Id`, or GitHub omitted `X-GitHub-Delivery`. |
+| `missing_delivery_id` | 400 | Generic source omitted `X-Webhook-Id`, or GitHub omitted `X-GitHub-Delivery`, or the id is longer than 128 characters. |
 | `source_not_found` | 400 | Path `source_id` does not exist or is disabled. |
 | `signature_invalid` | 401 | Missing signature header or HMAC does not match the unmodified body. |
 | `payload_too_large` | 413 | Body longer than 64 KiB. |

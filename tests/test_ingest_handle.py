@@ -65,6 +65,22 @@ def test_bad_path_is_source_not_found() -> None:
     assert json.loads(response["body"])["error"]["code"] == "source_not_found"
 
 
+def test_delivery_id_over_128_is_400() -> None:
+    response = handle(
+        {
+            "rawPath": "/ingest/b7658768-e9af-45d2-9ea3-86ce01b493a2",
+            "headers": {
+                "x-webhook-id": "x" * 129,
+                "x-webhook-signature-256": "sha256=abc",
+            },
+            "body": "{}",
+        },
+        None,
+    )
+    assert response["statusCode"] == 400
+    assert json.loads(response["body"])["error"]["code"] == "missing_delivery_id"
+
+
 def test_empty_delivery_id_is_400() -> None:
     response = handle(
         {

@@ -222,8 +222,9 @@ def create_project(
         
     except IntegrityError as exc:
         session.rollback() #rollback transaction, back to last successfull db state
-        orig = getattr(exc, "orig", None) # specifically look for missing parent row(missing FK) error code 23503
-        if getattr(orig, "pgcode", None) == "23503": 
+        orig = getattr(exc, "orig", None) # missing parent row is 23503 (psycopg3: sqlstate, not pgcode)
+        fk_code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+        if fk_code == "23503":
             return error_response(404, "not_found", "No profile for this user.")
         raise #unexpected error (not a missing FK error becomes 500)
     return {"id": str(project.id), "name": project.name, "created_at": _rfc3339_utc(project.created_at)}
