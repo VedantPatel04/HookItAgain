@@ -16,8 +16,11 @@ from aws_cdk import (
 from constructs import Construct
 
 from hookitagain_infra.contracts import (
+    INGEST_LAMBDA_TIMEOUT_SECONDS,
     INGEST_RESERVED_CONCURRENCY,
     INGEST_WORKER_MEMORY_MB,
+    RECONCILER_LAMBDA_TIMEOUT_SECONDS,
+    RECONCILER_MEMORY_MB,
     RECONCILER_RESERVED_CONCURRENCY,
     RECONCILER_SCHEDULE_SECONDS,
     SQS_BATCH_SIZE,
@@ -106,6 +109,7 @@ class InfraStack(Stack):
             handler="hookitagain.ingest.handler.handle",
             code=lambda_code,
             memory_size=INGEST_WORKER_MEMORY_MB,
+            timeout=Duration.seconds(INGEST_LAMBDA_TIMEOUT_SECONDS),
             reserved_concurrent_executions=INGEST_RESERVED_CONCURRENCY,
             environment=lambda_env,
         )
@@ -146,6 +150,8 @@ class InfraStack(Stack):
             runtime=lambda_.Runtime.PYTHON_3_12,
             handler="hookitagain.reconciler.handler.handle",
             code=lambda_code,
+            memory_size=RECONCILER_MEMORY_MB,
+            timeout=Duration.seconds(RECONCILER_LAMBDA_TIMEOUT_SECONDS),
             reserved_concurrent_executions=RECONCILER_RESERVED_CONCURRENCY,
             environment=lambda_env,
         )

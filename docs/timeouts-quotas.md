@@ -7,9 +7,12 @@ These numbers are locked for Sprint 1–2. Change them only with a measured base
 | Name | Value | Why |
 | ---- | ----- | --- |
 | Ingest body maximum | `65536` bytes (64 KiB) | Operating boundary. Measured separately from the 1024-byte latency baseline. |
-| Delivery HTTP timeout | 10 seconds | Bound the worker; destinations that hang must fail as `destination_timeout`. |
+| Delivery HTTP timeout | 10 seconds | Bound the worker. Destinations that hang must fail as `destination_timeout`. |
 | Redirects | Disabled | Prevents SSRF via `Location` headers. |
-| Worker Lambda timeout | 20 seconds | Must exceed HTTP timeout plus DB writes; must be **less than** visibility timeout. |
+| Ingest Lambda timeout | 20 seconds | Must exceed signature verify plus a cold Supabase connect. GitHub may stop waiting at 10s. A later retry is deduplicated. |
+| Worker Lambda timeout | 20 seconds | Must exceed HTTP timeout plus DB writes. Must be **less than** visibility timeout. |
+| Reconciler Lambda timeout | 20 seconds | Must exceed a cold database connect plus SendMessage. Must stay under the 60s schedule. |
+| Ingest / worker / reconciler memory | 256 MB | Default 128 MB OOMs the reconciler while importing SQLAlchemy and opening Postgres. |
 | SQS visibility timeout | 30 seconds | Lock so two workers do not run the same message at once. Longer than the worker timeout. |
 | SQS `maxReceiveCount` | 5 | Then redrive to the DLQ. Attempt numbers are 1–5. |
 | SQS batch size | 1 | One job per invocation; fail/delete maps to a single message. |
@@ -60,4 +63,4 @@ Serverless functions must not stampede the free database.
 
 ## Environment (record beside metrics)
 
-Baseline runs must note: AWS region, Lambda memory (propose 256 MB ingest / 256 MB worker until measured otherwise), stack name (`dev` vs `demo`), and whether the receiver was the controlled staging endpoint.
+Baseline runs must note: AWS region, Lambda memory (256 MB ingest, worker, and reconciler), stack name (`dev` vs `demo`), and whether the receiver was the controlled staging endpoint.

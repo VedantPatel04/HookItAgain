@@ -27,8 +27,8 @@ def test_ingest_function_url_and_concurrency() -> None:
     template = _template()
     ingest = _function_by_handler(template, "hookitagain.ingest.handler.handle")
     assert ingest["MemorySize"] == 256
+    assert ingest["Timeout"] == 20
     assert ingest["ReservedConcurrentExecutions"] == 5
-    assert "Timeout" not in ingest
     template.has_resource_properties(
         "AWS::Lambda::Url",
         {"AuthType": "NONE"},
@@ -53,8 +53,8 @@ def test_reconciler_schedule_and_concurrency() -> None:
         template, "hookitagain.reconciler.handler.handle"
     )
     assert reconciler["ReservedConcurrentExecutions"] == 1
-    assert "MemorySize" not in reconciler
-    assert "Timeout" not in reconciler
+    assert reconciler["MemorySize"] == 256
+    assert reconciler["Timeout"] == 20
     template.has_resource_properties(
         "AWS::Events::Rule",
         {"ScheduleExpression": "rate(1 minute)"},
